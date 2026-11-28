@@ -2,12 +2,15 @@ package it.datafinance.scrape_engine.infrastructure.scraper.parser.eurizon;
 
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import it.datafinance.scrape_engine.application.port.in.ExtractKidDataUseCase;
 import it.datafinance.scrape_engine.infrastructure.scraper.model.ScrapeResult;
 import it.datafinance.scrape_engine.infrastructure.scraper.model.ScrapedFile;
 import it.datafinance.scrape_engine.infrastructure.scraper.model.ScrapedProduct;
@@ -29,6 +32,7 @@ class EurizonParserTest {
   private final URL luxembourgKidUrl = downloadUrl("HHGGEB");
 
   private final EurizonClient client = mock(EurizonClient.class);
+  private final ExtractKidDataUseCase extractKidData = mock(ExtractKidDataUseCase.class);
   private final EurizonParser parser = parserLimitedTo(0);
 
   @Test
@@ -57,6 +61,78 @@ class EurizonParserTest {
           .assertThatCode(() -> verify(client, times(2)).download(any()))
           .doesNotThrowAnyException();
     });
+  }
+
+  @Test
+  void should_extractDataForEveryDownloadedKid_when_kidsAreDownloaded() throws IOException {
+    ScrapedFile italianKid = new ScrapedFile("55_11788-1_IT0005506610.pdf", PDF);
+    ScrapedFile luxembourgKid = new ScrapedFile("55_1029-2_LU0090981274.pdf", PDF);
+    when(client.fetchPage(siteUrl)).thenReturn(EurizonFixtures.PAGE);
+    when(client.download(italianKidUrl)).thenReturn(italianKid);
+    when(client.download(luxembourgKidUrl)).thenReturn(luxembourgKid);
+
+    parser.execute(siteUrl);
+
+    assertSoftly(softly -> {
+      softly
+          .assertThatCode(() ->
+              verify(extractKidData)
+                  .extract(
+                      "Eurizon Investo Smart 10",
+                      "IT0005506610",
+                      "55_11788-1_IT0005506610.pdf",
+                      PDF))
+          .doesNotThrowAnyException();
+      softly
+          .assertThatCode(() ->
+              verify(extractKidData)
+                  .extract(
+                      "Eurizon Fund - Equity Emerging Markets Smart Volatility R",
+                      "LU0090981274",
+                      "55_1029-2_LU0090981274.pdf",
+                      PDF))
+          .doesNotThrowAnyException();
+    });
+  }
+
+  @Test
+  void should_continueWithNextKid_when_extractionFails() throws IOException {
+    ScrapedFile italianKid = new ScrapedFile("55_11788-1_IT0005506610.pdf", PDF);
+    ScrapedFile luxembourgKid = new ScrapedFile("55_1029-2_LU0090981274.pdf", PDF);
+    when(client.fetchPage(siteUrl)).thenReturn(EurizonFixtures.PAGE);
+    when(client.download(italianKidUrl)).thenReturn(italianKid);
+    when(client.download(luxembourgKidUrl)).thenReturn(luxembourgKid);
+    doThrow(new IllegalStateException("db down"))
+        .when(extractKidData)
+        .extract(any(), eq("IT0005506610"), any(), any());
+
+    ScrapeResult result = parser.execute(siteUrl);
+
+    assertSoftly(softly -> {
+      softly
+          .assertThat(result)
+          .isInstanceOfSatisfying(
+              ScrapeResult.Success.class,
+              success -> softly.assertThat(success.products()).hasSize(2));
+      softly
+          .assertThatCode(
+              () -> verify(extractKidData, times(2)).extract(any(), any(), any(), any()))
+          .doesNotThrowAnyException();
+    });
+  }
+
+  @Test
+  void should_notExtract_when_downloadIsSkipped() throws IOException {
+    when(client.fetchPage(siteUrl)).thenReturn(EurizonFixtures.PAGE);
+    when(client.download(any())).thenThrow(new IOException("HTTP 500"));
+
+    parser.execute(siteUrl);
+
+    assertSoftly(softly ->
+        softly
+            .assertThatCode(
+                () -> verify(extractKidData, never()).extract(any(), any(), any(), any()))
+            .doesNotThrowAnyException());
   }
 
   @Test
@@ -177,7 +253,11 @@ class EurizonParserTest {
 
   private EurizonParser parserLimitedTo(int maxKids) {
     return new EurizonParser(
-        client, new EurizonPageExtractor(JsonMapper.builder().build()), Duration.ZERO, maxKids);
+        client,
+        new EurizonPageExtractor(JsonMapper.builder().build()),
+        Duration.ZERO,
+        maxKids,
+        extractKidData);
   }
 
   private static void assertFailedWith(SoftAssertions softly, ScrapeResult result, String code) {

@@ -70,6 +70,21 @@ class ArchitectureTest {
           .adapter("web", "..adapter.in.web..")
           .adapter("persistence", "..adapter.out.persistence..")
           .adapter("security", "..adapter.out.security..")
+          .adapter("openai", "..adapter.out.openai..")
           .ignoreDependency(resideInAPackage("..config.."), alwaysTrue())
+          // The scraper drives the application through use cases
+          .ignoreDependency(
+              resideInAPackage("..infrastructure.scraper.."),
+              resideInAPackage("..application.port.in.."))
           .withOptionalLayers(true);
+
+  @ArchTest
+  static final ArchRule should_keepDomainAndApplicationFreeOfInfrastructure =
+      noClasses()
+          .that()
+          .resideInAnyPackage("..domain..", "..application..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("..infrastructure..")
+          .allowEmptyShould(true);
 }

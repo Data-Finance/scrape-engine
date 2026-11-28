@@ -1,6 +1,6 @@
 package it.datafinance.scrape_engine.infrastructure.scraper.parser.eurizon;
 
-import it.datafinance.scrape_engine.application.port.out.FileParserPort;
+import it.datafinance.scrape_engine.application.port.in.ExtractKidDataUseCase;
 import it.datafinance.scrape_engine.infrastructure.scraper.model.ScrapeResult;
 import it.datafinance.scrape_engine.infrastructure.scraper.model.ScrapedFile;
 import it.datafinance.scrape_engine.infrastructure.scraper.model.ScrapedProduct;
@@ -46,21 +46,20 @@ class EurizonParser implements BaseParser {
   private final EurizonClient client;
   private final EurizonPageExtractor extractor;
   private final Duration downloadDelay;
-  private final FileParserPort fileParserPort;
-
   private final int maxKids;
+  private final ExtractKidDataUseCase extractKidData;
 
   EurizonParser(
       EurizonClient client,
       EurizonPageExtractor extractor,
       @Value("${scraper.eurizon.download-delay}") Duration downloadDelay,
-      FileParserPort fileParserPort,
-      @Value("${scraper.eurizon.max-kids}") int maxKids) {
+      @Value("${scraper.eurizon.max-kids}") int maxKids,
+      ExtractKidDataUseCase extractKidData) {
     this.client = client;
     this.extractor = extractor;
     this.downloadDelay = downloadDelay;
-    this.fileParserPort = fileParserPort;
     this.maxKids = maxKids;
+    this.extractKidData = extractKidData;
   }
 
   @Override
@@ -101,7 +100,7 @@ class EurizonParser implements BaseParser {
         log.debug("Eurizon KID {}/{}: downloading {}", i + 1, kids.size(), kid.name());
         var product = download(siteUrl, kid);
         if (product.isPresent()) {
-          fileParserPort.sendFileToParse(product.get());
+          extractData(product.get());
           products.add(product.get());
         }
         if ((i + 1) % PROGRESS_LOG_INTERVAL == 0) {
@@ -139,6 +138,16 @@ class EurizonParser implements BaseParser {
           "No Eurizon KID document could be downloaded", "EURIZON.DOWNLOAD_FAILED");
     }
     return new ScrapeResult.Success(products);
+  }
+
+  /** A failing extraction must not stop the scrape: it is logged and the next KID goes on. */
+  private void extractData(ScrapedProduct product) {
+    try {
+      extractKidData.extract(
+          product.productName(), product.isin(), product.file().fileName(), product.file().data());
+    } catch (RuntimeException e) {
+      log.error("Eurizon KID {} data extraction failed, continuing", product.file().fileName(), e);
+    }
   }
 
   private List<EurizonDocument> distinctKids(List<EurizonDocument> documents) {

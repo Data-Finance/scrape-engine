@@ -1,5 +1,6 @@
 package it.datafinance.scrape_engine.infrastructure.scraper.parser.eurizon;
 
+import it.datafinance.scrape_engine.application.port.out.FileParserPort;
 import it.datafinance.scrape_engine.infrastructure.scraper.model.ScrapeResult;
 import it.datafinance.scrape_engine.infrastructure.scraper.model.ScrapedFile;
 import it.datafinance.scrape_engine.infrastructure.scraper.model.ScrapedProduct;
@@ -45,16 +46,20 @@ class EurizonParser implements BaseParser {
   private final EurizonClient client;
   private final EurizonPageExtractor extractor;
   private final Duration downloadDelay;
+  private final FileParserPort fileParserPort;
+
   private final int maxKids;
 
   EurizonParser(
       EurizonClient client,
       EurizonPageExtractor extractor,
       @Value("${scraper.eurizon.download-delay}") Duration downloadDelay,
+      FileParserPort fileParserPort,
       @Value("${scraper.eurizon.max-kids}") int maxKids) {
     this.client = client;
     this.extractor = extractor;
     this.downloadDelay = downloadDelay;
+    this.fileParserPort = fileParserPort;
     this.maxKids = maxKids;
   }
 
@@ -94,7 +99,11 @@ class EurizonParser implements BaseParser {
         }
         EurizonDocument kid = kids.get(i);
         log.debug("Eurizon KID {}/{}: downloading {}", i + 1, kids.size(), kid.name());
-        download(siteUrl, kid).ifPresent(products::add);
+        var product = download(siteUrl, kid);
+        if (product.isPresent()) {
+          fileParserPort.sendFileToParse(product.get());
+          products.add(product.get());
+        }
         if ((i + 1) % PROGRESS_LOG_INTERVAL == 0) {
           log.info(
               "Eurizon progress: {}/{} KIDs processed, {} downloaded, {} skipped",

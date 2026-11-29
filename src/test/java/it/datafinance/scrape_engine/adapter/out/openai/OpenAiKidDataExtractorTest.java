@@ -6,7 +6,11 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.times;
 
+import io.github.resilience4j.ratelimiter.RateLimiter;
+import io.github.resilience4j.ratelimiter.RateLimiterConfig;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import it.datafinance.scrape_engine.adapter.out.openai.config.OpenAiProperties;
 import it.datafinance.scrape_engine.adapter.out.openai.dto.OpenAiInputFileDto;
 import it.datafinance.scrape_engine.adapter.out.openai.dto.OpenAiResponseDto;
@@ -21,6 +25,8 @@ import it.datafinance.scrape_engine.infrastructure.pdf.PdfTrimmer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,12 +48,91 @@ class OpenAiKidDataExtractorTest {
   @Mock private PdfTrimmer pdfTrimmer;
 
   private OpenAiKidDataExtractor extractor(OpenAiProperties properties) {
+    return extractor(properties, rateLimiter(100));
+  }
+
+  private OpenAiKidDataExtractor extractor(OpenAiProperties properties, RateLimiter rateLimiter) {
     return new OpenAiKidDataExtractor(
         restApiClient,
         pdfTrimmer,
         properties,
         new OpenAiRequestMapper(properties, jsonMapper),
-        new OpenAiResponseMapper(jsonMapper));
+        new OpenAiResponseMapper(jsonMapper),
+        rateLimiter,
+        new KidValidityDateReader((pdf, maxPages) -> pdfText));
+  }
+
+  // Text the stub PDF reader returns for the trimmed PDF
+  private String pdfText = "";
+
+  @Test
+  void should_useValidityDateFromPdf_when_modelReturnsADifferentDate() {
+    pdfText = "Prodotto: Eurizon Investo Smart 10\nData validità KID: 27/02/2026\n";
+    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
+    given(restApiClient.post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class)))
+        .willReturn(successResponse());
+
+    KidExtractionResult result = extractor(OpenAiTestSupport.properties()).extract("kid.pdf", PDF);
+
+    assertSoftly(softly ->
+        softly
+            .assertThat(result)
+            .isInstanceOfSatisfying(
+                KidExtractionResult.Extracted.class,
+                e -> {
+                  softly.assertThat(e.data().validityDate()).isEqualTo(LocalDate.of(2026, 2, 27));
+                  softly.assertThat(e.data().fundName()).isEqualTo("Eurizon Investo Smart 10");
+                  softly.assertThat(e.responseId()).isEqualTo("resp_abc");
+                }));
+  }
+
+  @Test
+  void should_keepModelValidityDate_when_pdfTextHasNoDate() {
+    pdfText = "Prodotto: Eurizon Investo Smart 10\n";
+    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
+    given(restApiClient.post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class)))
+        .willReturn(successResponse());
+
+    KidExtractionResult result = extractor(OpenAiTestSupport.properties()).extract("kid.pdf", PDF);
+
+    assertSoftly(softly ->
+        softly
+            .assertThat(result)
+            .isInstanceOfSatisfying(
+                KidExtractionResult.Extracted.class,
+                e ->
+                    softly
+                        .assertThat(e.data().validityDate())
+                        .isEqualTo(LocalDate.of(2026, 2, 14))));
+  }
+
+  private static RateLimiter rateLimiter(int callsPerHour) {
+    return RateLimiter.of(
+        "openai-test",
+        RateLimiterConfig.custom()
+            .limitForPeriod(callsPerHour)
+            .limitRefreshPeriod(Duration.ofHours(1))
+            .timeoutDuration(Duration.ZERO)
+            .build());
+  }
+
+  @Test
+  void should_throwWithoutCallingOpenAi_when_rateLimitIsExhausted() {
+    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
+    given(restApiClient.post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class)))
+        .willReturn(successResponse());
+    OpenAiKidDataExtractor extractor = extractor(OpenAiTestSupport.properties(), rateLimiter(1));
+    extractor.extract("first.pdf", PDF);
+
+    assertSoftly(softly ->
+        softly
+            .assertThatThrownBy(() -> extractor.extract("second.pdf", PDF))
+            .isInstanceOf(KidExtractionException.class)
+            .hasMessageContaining("rate limit")
+            .hasCauseInstanceOf(RequestNotPermitted.class));
+    then(restApiClient)
+        .should(times(1))
+        .post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class));
   }
 
   private OpenAiResponseDto successResponse() {

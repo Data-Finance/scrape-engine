@@ -20,7 +20,7 @@ public record OpenAiProperties(
     @Nullable String reasoningEffort,
     @Nullable BigDecimal temperature,
     @DefaultValue("512") int maxOutputTokens,
-    @DefaultValue("4") int maxPages) {
+    @DefaultValue("3") int maxPages) {
 
   /** Same as the default record string, but the API key is masked. */
   @Override

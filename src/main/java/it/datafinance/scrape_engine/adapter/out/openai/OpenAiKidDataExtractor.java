@@ -1,5 +1,7 @@
 package it.datafinance.scrape_engine.adapter.out.openai;
 
+import io.github.resilience4j.ratelimiter.RateLimiter;
+import io.github.resilience4j.ratelimiter.RequestNotPermitted;
 import it.datafinance.scrape_engine.adapter.out.openai.config.OpenAiProperties;
 import it.datafinance.scrape_engine.adapter.out.openai.dto.OpenAiResponseDto;
 import it.datafinance.scrape_engine.adapter.out.openai.mapper.OpenAiRequestMapper;
@@ -7,18 +9,24 @@ import it.datafinance.scrape_engine.adapter.out.openai.mapper.OpenAiResponseMapp
 import it.datafinance.scrape_engine.application.exception.KidExtractionException;
 import it.datafinance.scrape_engine.application.port.out.KidDataExtractor;
 import it.datafinance.scrape_engine.application.port.out.KidExtractionResult;
+import it.datafinance.scrape_engine.domain.model.KidData;
 import it.datafinance.scrape_engine.infrastructure.http.RestApiClient;
 import it.datafinance.scrape_engine.infrastructure.http.RestApiException;
 import it.datafinance.scrape_engine.infrastructure.pdf.PdfTrimmer;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.time.LocalDate;
 import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 
-/** Extracts the KID data by sending the first pages of the PDF to the OpenAI Responses API. */
+/**
+ * Extracts the KID data by sending the first pages of the PDF to the OpenAI Responses API. Calls go
+ * through the {@code openai} rate limiter, which blocks until a permit is available.
+ */
 @Component
 class OpenAiKidDataExtractor implements KidDataExtractor {
 
@@ -29,6 +37,8 @@ class OpenAiKidDataExtractor implements KidDataExtractor {
   private final OpenAiProperties properties;
   private final OpenAiRequestMapper requestMapper;
   private final OpenAiResponseMapper responseMapper;
+  private final RateLimiter rateLimiter;
+  private final KidValidityDateReader validityDateReader;
   private final URI responsesUri;
 
   OpenAiKidDataExtractor(
@@ -36,12 +46,16 @@ class OpenAiKidDataExtractor implements KidDataExtractor {
       PdfTrimmer pdfTrimmer,
       OpenAiProperties properties,
       OpenAiRequestMapper requestMapper,
-      OpenAiResponseMapper responseMapper) {
+      OpenAiResponseMapper responseMapper,
+      RateLimiter rateLimiter,
+      KidValidityDateReader validityDateReader) {
+    this.validityDateReader = validityDateReader;
     this.restApiClient = restApiClient;
     this.pdfTrimmer = pdfTrimmer;
     this.properties = properties;
     this.requestMapper = requestMapper;
     this.responseMapper = responseMapper;
+    this.rateLimiter = rateLimiter;
     String base = properties.baseUrl().toString();
     this.responsesUri =
         URI.create(
@@ -63,6 +77,12 @@ class OpenAiKidDataExtractor implements KidDataExtractor {
       trimmed = pdfTrimmer.keepFirstPages(pdf, properties.maxPages());
     } catch (UncheckedIOException | IllegalArgumentException e) {
       throw new KidExtractionException("Cannot read the KID PDF " + fileName, e);
+    }
+    try {
+      RateLimiter.waitForPermission(rateLimiter);
+    } catch (RequestNotPermitted e) {
+      throw new KidExtractionException(
+          "OpenAI rate limit: no permit within the timeout for " + fileName, e);
     }
     OpenAiResponseDto response;
     try {
@@ -86,6 +106,48 @@ class OpenAiKidDataExtractor implements KidDataExtractor {
         fileName,
         response.status(),
         response.usage());
-    return responseMapper.toResult(response);
+    return withValidityDateFromPdf(fileName, trimmed, responseMapper.toResult(response));
+  }
+
+  /**
+   * The validity date printed in the KID header is authoritative: when it can be read from the PDF
+   * text it replaces the one returned by the model.
+   */
+  private KidExtractionResult withValidityDateFromPdf(
+      String fileName, byte[] pdf, KidExtractionResult result) {
+    if (!(result instanceof KidExtractionResult.Extracted extracted)) {
+      return result;
+    }
+    Optional<LocalDate> fromPdf = validityDateReader.read(fileName, pdf);
+    if (fromPdf.isEmpty()) {
+      return result;
+    }
+    KidData data = extracted.data();
+    LocalDate date = fromPdf.get();
+    if (date.equals(data.validityDate())) {
+      return result;
+    }
+    log.warn(
+        "KID validity date of {}: model returned {}, the PDF says {}; using the PDF date",
+        fileName,
+        data.validityDate(),
+        date);
+    KidData corrected =
+        new KidData(
+            data.fundName(),
+            date,
+            data.isin(),
+            data.summaryRiskIndicator(),
+            data.recommendedHoldingPeriodYears(),
+            data.entryCostPct(),
+            data.exitCostBeforePeriodPct(),
+            data.ongoingManagementCostsPct(),
+            data.transactionCostsPct());
+    return new KidExtractionResult.Extracted(
+        corrected,
+        extracted.rawJson(),
+        extracted.model(),
+        extracted.responseId(),
+        extracted.usage());
   }
 }

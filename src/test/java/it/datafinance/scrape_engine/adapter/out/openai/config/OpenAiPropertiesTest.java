@@ -24,7 +24,7 @@ class OpenAiPropertiesTest {
       softly.assertThat(properties.baseUrl()).hasToString("https://api.openai.com/v1");
       softly.assertThat(properties.model()).isEqualTo("gpt-6-luna");
       softly.assertThat(properties.maxOutputTokens()).isEqualTo(512);
-      softly.assertThat(properties.maxPages()).isEqualTo(4);
+      softly.assertThat(properties.maxPages()).isEqualTo(3);
       softly.assertThat(properties.temperature()).isNull();
     });
   }

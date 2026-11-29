@@ -13,7 +13,9 @@ import it.datafinance.scrape_engine.application.port.out.KidExtractionResult;
 import it.datafinance.scrape_engine.domain.model.KidData;
 import it.datafinance.scrape_engine.domain.model.TokenUsage;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
@@ -27,6 +29,10 @@ import tools.jackson.databind.json.JsonMapper;
 public class OpenAiResponseMapper {
 
   private static final Logger log = LoggerFactory.getLogger(OpenAiResponseMapper.class);
+
+  /** The KID validity date as written in the document; strict, so 31/02/2026 is rejected. */
+  static final DateTimeFormatter VALIDITY_DATE_FORMAT =
+      DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
 
   private static final int MAX_BODY_LENGTH = 500;
   private static final String CALL_FAILED = "OpenAI call failed";
@@ -119,7 +125,7 @@ public class OpenAiResponseMapper {
     String date = dto.validityDate();
     return new KidData(
         dto.fundName(),
-        date == null || date.isBlank() ? null : LocalDate.parse(date),
+        date == null || date.isBlank() ? null : LocalDate.parse(date, VALIDITY_DATE_FORMAT),
         dto.isin(),
         dto.summaryRiskIndicator(),
         dto.recommendedHoldingPeriodYears(),

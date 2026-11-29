@@ -9,6 +9,8 @@ import it.datafinance.scrape_engine.application.port.out.KidExtractionResult;
 import it.datafinance.scrape_engine.domain.model.TokenUsage;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 class OpenAiResponseMapperTest {
@@ -224,13 +226,36 @@ class OpenAiResponseMapperTest {
   }
 
   @Test
-  void should_throw_when_dateIsNotIso() {
+  void should_readDayBeforeMonth_when_dateIsDayMonthYear() {
+    OpenAiResponseDto response =
+        response(
+            completed(
+                outputText(
+                    VALID_KID.replace(
+                        "\"validity_date\":null", "\"validity_date\":\"05/02/2026\""))));
+
+    KidExtractionResult result = mapper.toResult(response);
+
+    assertSoftly(softly ->
+        softly
+            .assertThat(result)
+            .isInstanceOfSatisfying(
+                KidExtractionResult.Extracted.class,
+                e ->
+                    softly
+                        .assertThat(e.data().validityDate())
+                        .isEqualTo(LocalDate.of(2026, 2, 5))));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2026-02-14", "14/2/2026", "31/02/2026", "14-02-2026"})
+  void should_throw_when_dateIsNotAValidDayMonthYear(String date) {
     OpenAiResponseDto invalid =
         response(
             completed(
                 outputText(
                     VALID_KID.replace(
-                        "\"validity_date\":null", "\"validity_date\":\"14/02/2026\""))));
+                        "\"validity_date\":null", "\"validity_date\":\"" + date + "\""))));
 
     assertSoftly(softly ->
         softly

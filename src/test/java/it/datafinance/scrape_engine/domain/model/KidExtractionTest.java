@@ -26,8 +26,18 @@ class KidExtractionTest {
       @Nullable KidData data,
       @Nullable String refusal,
       @Nullable String error) {
+    return extraction(Issuer.EURIZON, status, data, refusal, error);
+  }
+
+  private static KidExtraction extraction(
+      @Nullable Issuer issuer,
+      KidExtractionStatus status,
+      @Nullable KidData data,
+      @Nullable String refusal,
+      @Nullable String error) {
     return new KidExtraction(
         null,
+        issuer,
         "f.pdf",
         "Fund",
         "IT0005506610",
@@ -35,6 +45,7 @@ class KidExtractionTest {
         data,
         refusal,
         error,
+        1,
         null,
         null,
         null,
@@ -70,6 +81,16 @@ class KidExtractionTest {
     KidExtraction failed = extraction(KidExtractionStatus.FAILED, null, null, "boom");
 
     assertSoftly(softly -> softly.assertThat(failed.errorMessage()).isEqualTo("boom"));
+  }
+
+  @Test
+  void should_throwIllegalArgument_when_issuerIsNull() {
+    assertSoftly(softly ->
+        softly
+            .assertThatThrownBy(
+                () -> extraction(null, KidExtractionStatus.FAILED, null, null, "boom"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("issuer"));
   }
 
   @Test

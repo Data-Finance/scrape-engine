@@ -9,15 +9,13 @@ import it.datafinance.scrape_engine.adapter.out.openai.mapper.OpenAiResponseMapp
 import it.datafinance.scrape_engine.application.exception.KidExtractionException;
 import it.datafinance.scrape_engine.application.port.out.KidDataExtractor;
 import it.datafinance.scrape_engine.application.port.out.KidExtractionResult;
-import it.datafinance.scrape_engine.domain.model.KidData;
+import it.datafinance.scrape_engine.domain.model.ExtractionPrompt;
 import it.datafinance.scrape_engine.infrastructure.http.RestApiClient;
 import it.datafinance.scrape_engine.infrastructure.http.RestApiException;
 import it.datafinance.scrape_engine.infrastructure.pdf.PdfTrimmer;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.time.LocalDate;
 import java.util.Map;
-import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -38,7 +36,6 @@ class OpenAiKidDataExtractor implements KidDataExtractor {
   private final OpenAiRequestMapper requestMapper;
   private final OpenAiResponseMapper responseMapper;
   private final RateLimiter rateLimiter;
-  private final KidValidityDateReader validityDateReader;
   private final URI responsesUri;
 
   OpenAiKidDataExtractor(
@@ -47,19 +44,14 @@ class OpenAiKidDataExtractor implements KidDataExtractor {
       OpenAiProperties properties,
       OpenAiRequestMapper requestMapper,
       OpenAiResponseMapper responseMapper,
-      RateLimiter rateLimiter,
-      KidValidityDateReader validityDateReader) {
-    this.validityDateReader = validityDateReader;
+      RateLimiter rateLimiter) {
     this.restApiClient = restApiClient;
     this.pdfTrimmer = pdfTrimmer;
     this.properties = properties;
     this.requestMapper = requestMapper;
     this.responseMapper = responseMapper;
     this.rateLimiter = rateLimiter;
-    String base = properties.baseUrl().toString();
-    this.responsesUri =
-        URI.create(
-            (base.endsWith("/") ? base.substring(0, base.length() - 1) : base) + "/responses");
+    this.responsesUri = properties.responsesUri();
     if (properties.apiKey().isBlank()) {
       log.warn(
           "openai.api-key is not set (OPENAI_API_KEY): every KID extraction will be stored as FAILED");
@@ -67,14 +59,14 @@ class OpenAiKidDataExtractor implements KidDataExtractor {
   }
 
   @Override
-  public KidExtractionResult extract(String fileName, byte[] pdf) {
+  public KidExtractionResult extract(ExtractionPrompt prompt, String fileName, byte[] pdf) {
     String apiKey = properties.apiKey();
     if (apiKey.isBlank()) {
       throw new KidExtractionException("OpenAI API key is not configured: set OPENAI_API_KEY");
     }
     byte[] trimmed;
     try {
-      trimmed = pdfTrimmer.keepFirstPages(pdf, properties.maxPages());
+      trimmed = pdfTrimmer.keepFirstPages(pdf, prompt.maxPages());
     } catch (UncheckedIOException | IllegalArgumentException e) {
       throw new KidExtractionException("Cannot read the KID PDF " + fileName, e);
     }
@@ -90,7 +82,7 @@ class OpenAiKidDataExtractor implements KidDataExtractor {
           restApiClient.post(
               responsesUri,
               Map.of(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey),
-              requestMapper.toRequest(fileName, trimmed),
+              requestMapper.toRequest(prompt, fileName, trimmed),
               OpenAiResponseDto.class);
     } catch (RestApiException e) {
       Integer status = e.statusCode();
@@ -101,53 +93,13 @@ class OpenAiKidDataExtractor implements KidDataExtractor {
       throw new KidExtractionException(message, e);
     }
     log.debug(
-        "OpenAI response {} for {}: status {}, usage {}",
+        "OpenAI response {} for {} (prompt {} v{}): status {}, usage {}",
         response.id(),
         fileName,
+        prompt.issuer(),
+        prompt.version(),
         response.status(),
         response.usage());
-    return withValidityDateFromPdf(fileName, trimmed, responseMapper.toResult(response));
-  }
-
-  /**
-   * The validity date printed in the KID header is authoritative: when it can be read from the PDF
-   * text it replaces the one returned by the model.
-   */
-  private KidExtractionResult withValidityDateFromPdf(
-      String fileName, byte[] pdf, KidExtractionResult result) {
-    if (!(result instanceof KidExtractionResult.Extracted extracted)) {
-      return result;
-    }
-    Optional<LocalDate> fromPdf = validityDateReader.read(fileName, pdf);
-    if (fromPdf.isEmpty()) {
-      return result;
-    }
-    KidData data = extracted.data();
-    LocalDate date = fromPdf.get();
-    if (date.equals(data.validityDate())) {
-      return result;
-    }
-    log.warn(
-        "KID validity date of {}: model returned {}, the PDF says {}; using the PDF date",
-        fileName,
-        data.validityDate(),
-        date);
-    KidData corrected =
-        new KidData(
-            data.fundName(),
-            date,
-            data.isin(),
-            data.summaryRiskIndicator(),
-            data.recommendedHoldingPeriodYears(),
-            data.entryCostPct(),
-            data.exitCostBeforePeriodPct(),
-            data.ongoingManagementCostsPct(),
-            data.transactionCostsPct());
-    return new KidExtractionResult.Extracted(
-        corrected,
-        extracted.rawJson(),
-        extracted.model(),
-        extracted.responseId(),
-        extracted.usage());
+    return responseMapper.toResult(response);
   }
 }

@@ -8,6 +8,7 @@ import static org.mockito.BDDMockito.then;
 import it.datafinance.scrape_engine.adapter.out.persistence.kid_extraction.document.KidExtractionDocument;
 import it.datafinance.scrape_engine.adapter.out.persistence.kid_extraction.mapper.KidExtractionDocumentMapper;
 import it.datafinance.scrape_engine.adapter.out.persistence.kid_extraction.repository.SpringDataKidExtractionRepository;
+import it.datafinance.scrape_engine.domain.model.Issuer;
 import it.datafinance.scrape_engine.domain.model.KidExtraction;
 import it.datafinance.scrape_engine.domain.model.KidExtractionStatus;
 import java.time.Instant;
@@ -36,6 +37,7 @@ class MongoKidExtractionRepositoryTest {
     KidExtraction extraction =
         new KidExtraction(
             null,
+            Issuer.EURIZON,
             "f.pdf",
             "Fund",
             "IT0005506610",
@@ -43,6 +45,7 @@ class MongoKidExtractionRepositoryTest {
             null,
             null,
             "boom",
+            1,
             null,
             null,
             null,
@@ -52,6 +55,7 @@ class MongoKidExtractionRepositoryTest {
           KidExtractionDocument d = call.getArgument(0);
           return new KidExtractionDocument(
               "generated-id",
+              d.issuer(),
               d.fileName(),
               d.productName(),
               d.scrapedIsin(),
@@ -59,6 +63,7 @@ class MongoKidExtractionRepositoryTest {
               d.data(),
               d.refusal(),
               d.errorMessage(),
+              d.promptVersion(),
               d.model(),
               d.responseId(),
               d.usage(),

@@ -2,9 +2,10 @@ package it.datafinance.scrape_engine.adapter.out.openai.config;
 
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
-import java.math.BigDecimal;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
@@ -22,34 +23,19 @@ class OpenAiPropertiesTest {
     assertSoftly(softly -> {
       softly.assertThat(properties.apiKey()).isEmpty();
       softly.assertThat(properties.baseUrl()).hasToString("https://api.openai.com/v1");
-      softly.assertThat(properties.model()).isEqualTo("gpt-6-luna");
       softly.assertThat(properties.maxOutputTokens()).isEqualTo(512);
-      softly.assertThat(properties.maxPages()).isEqualTo(3);
-      softly.assertThat(properties.temperature()).isNull();
     });
   }
 
-  @Test
-  void should_bindTemperatureToNull_when_propertyIsEmpty() {
-    OpenAiProperties properties = bind(Map.of("openai.temperature", "", "openai.api-key", ""));
+  @ParameterizedTest
+  @ValueSource(strings = {"https://api.openai.com/v1", "https://api.openai.com/v1/"})
+  void should_buildResponsesUri_when_baseUrlHasOrNotTrailingSlash(String baseUrl) {
+    OpenAiProperties properties = bind(Map.of("openai.base-url", baseUrl));
 
-    assertSoftly(softly -> softly.assertThat(properties.temperature()).isNull());
-  }
-
-  @Test
-  void should_bindTemperature_when_propertyIsSet() {
-    OpenAiProperties properties = bind(Map.of("openai.temperature", "0"));
-
-    assertSoftly(softly ->
-        softly.assertThat(properties.temperature()).isEqualByComparingTo(BigDecimal.ZERO));
-  }
-
-  @Test
-  void should_reject_when_maxPagesIsZero() {
     assertSoftly(softly ->
         softly
-            .assertThatThrownBy(() -> bind(Map.of("openai.max-pages", "0")))
-            .hasRootCauseMessage("openai.max-pages must be at least 1"));
+            .assertThat(properties.responsesUri())
+            .hasToString("https://api.openai.com/v1/responses"));
   }
 
   @Test

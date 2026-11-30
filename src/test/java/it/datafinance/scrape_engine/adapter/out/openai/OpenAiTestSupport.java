@@ -1,6 +1,8 @@
 package it.datafinance.scrape_engine.adapter.out.openai;
 
 import it.datafinance.scrape_engine.adapter.out.openai.config.OpenAiProperties;
+import it.datafinance.scrape_engine.domain.model.ExtractionPrompt;
+import it.datafinance.scrape_engine.domain.model.Issuer;
 import java.math.BigDecimal;
 import java.net.URI;
 import org.jspecify.annotations.Nullable;
@@ -18,16 +20,32 @@ public final class OpenAiTestSupport {
 
   private OpenAiTestSupport() {}
 
-  public static OpenAiProperties properties(
-      String apiKey,
-      String baseUrl,
-      @Nullable String reasoningEffort,
-      @Nullable BigDecimal temperature) {
-    return new OpenAiProperties(
-        apiKey, URI.create(baseUrl), "gpt-6-luna", reasoningEffort, temperature, 512, 4);
+  public static OpenAiProperties properties(String apiKey, String baseUrl) {
+    return new OpenAiProperties(apiKey, URI.create(baseUrl), 512);
   }
 
   public static OpenAiProperties properties() {
-    return properties("sk-test", "https://api.openai.com/v1", "none", BigDecimal.ZERO);
+    return properties("sk-test", "https://api.openai.com/v1");
+  }
+
+  /** A prompt that leaves every optional setting empty. */
+  public static ExtractionPrompt prompt() {
+    return prompt(null, null, null);
+  }
+
+  public static ExtractionPrompt prompt(
+      @Nullable String reasoningEffort,
+      @Nullable BigDecimal temperature,
+      @Nullable Integer maxOutputTokens) {
+    return new ExtractionPrompt(
+        Issuer.EURIZON,
+        3,
+        "gpt-test",
+        reasoningEffort,
+        temperature,
+        maxOutputTokens,
+        "system text",
+        "user text",
+        4);
   }
 }

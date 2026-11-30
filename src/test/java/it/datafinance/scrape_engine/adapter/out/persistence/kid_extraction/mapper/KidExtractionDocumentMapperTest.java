@@ -3,6 +3,7 @@ package it.datafinance.scrape_engine.adapter.out.persistence.kid_extraction.mapp
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import it.datafinance.scrape_engine.adapter.out.persistence.kid_extraction.document.KidExtractionDocument;
+import it.datafinance.scrape_engine.domain.model.Issuer;
 import it.datafinance.scrape_engine.domain.model.KidData;
 import it.datafinance.scrape_engine.domain.model.KidExtraction;
 import it.datafinance.scrape_engine.domain.model.KidExtractionStatus;
@@ -21,6 +22,7 @@ class KidExtractionDocumentMapperTest {
     KidExtraction extraction =
         new KidExtraction(
             "id-1",
+            Issuer.UNICREDIT,
             "f.pdf",
             "Fund",
             "IT0005506610",
@@ -37,6 +39,7 @@ class KidExtractionDocumentMapperTest {
                 new BigDecimal("0.1")),
             null,
             null,
+            2,
             "gpt-6-luna",
             "resp_abc",
             new TokenUsage(1, 2, 3),
@@ -46,6 +49,8 @@ class KidExtractionDocumentMapperTest {
     KidExtraction back = mapper.toDomain(document);
 
     assertSoftly(softly -> {
+      softly.assertThat(document.issuer()).isEqualTo("UNICREDIT");
+      softly.assertThat(document.promptVersion()).isEqualTo(2);
       softly.assertThat(document.status()).isEqualTo("SUCCESS");
       softly.assertThat(document.data().validityDate()).isEqualTo("2026-02-14");
       softly.assertThat(back).isEqualTo(extraction);
@@ -57,6 +62,7 @@ class KidExtractionDocumentMapperTest {
     KidExtraction failed =
         new KidExtraction(
             null,
+            Issuer.EURIZON,
             "f.pdf",
             "Fund",
             "IT0005506610",
@@ -64,6 +70,7 @@ class KidExtractionDocumentMapperTest {
             null,
             null,
             "boom",
+            null,
             null,
             null,
             null,
@@ -75,6 +82,33 @@ class KidExtractionDocumentMapperTest {
       softly.assertThat(document.data()).isNull();
       softly.assertThat(document.usage()).isNull();
       softly.assertThat(mapper.toDomain(document)).isEqualTo(failed);
+    });
+  }
+
+  @Test
+  void should_mapToEurizon_when_legacyDocumentHasNoIssuer() {
+    KidExtractionDocument legacy =
+        new KidExtractionDocument(
+            "id-1",
+            null,
+            "f.pdf",
+            "Fund",
+            "IT0005506610",
+            "FAILED",
+            null,
+            null,
+            "boom",
+            null,
+            null,
+            null,
+            null,
+            Instant.EPOCH);
+
+    KidExtraction extraction = mapper.toDomain(legacy);
+
+    assertSoftly(softly -> {
+      softly.assertThat(extraction.issuer()).isEqualTo(Issuer.EURIZON);
+      softly.assertThat(extraction.promptVersion()).isNull();
     });
   }
 }

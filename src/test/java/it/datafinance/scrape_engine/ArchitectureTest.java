@@ -61,6 +61,17 @@ class ArchitectureTest {
           .resideInAPackage("..application.service..")
           .allowEmptyShould(true);
 
+  // Driven (outbound) adapters are called by the application, they never drive use cases
+  @ArchTest
+  static final ArchRule should_notLetOutboundAdaptersDriveUseCases =
+      noClasses()
+          .that()
+          .resideInAPackage("..adapter.out..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("..application.port.in..")
+          .allowEmptyShould(true);
+
   @ArchTest
   static final ArchRule should_respectOnionLayers =
       onionArchitecture()
@@ -71,11 +82,8 @@ class ArchitectureTest {
           .adapter("persistence", "..adapter.out.persistence..")
           .adapter("security", "..adapter.out.security..")
           .adapter("openai", "..adapter.out.openai..")
+          .adapter("scraper", "..adapter.out.scraper..")
           .ignoreDependency(resideInAPackage("..config.."), alwaysTrue())
-          // The scraper drives the application through use cases
-          .ignoreDependency(
-              resideInAPackage("..infrastructure.scraper.."),
-              resideInAPackage("..application.port.in.."))
           .withOptionalLayers(true);
 
   @ArchTest

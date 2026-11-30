@@ -19,6 +19,8 @@ import it.datafinance.scrape_engine.adapter.out.openai.mapper.OpenAiRequestMappe
 import it.datafinance.scrape_engine.adapter.out.openai.mapper.OpenAiResponseMapper;
 import it.datafinance.scrape_engine.application.exception.KidExtractionException;
 import it.datafinance.scrape_engine.application.port.out.KidExtractionResult;
+import it.datafinance.scrape_engine.domain.model.ExtractionPrompt;
+import it.datafinance.scrape_engine.domain.model.Issuer;
 import it.datafinance.scrape_engine.infrastructure.http.RestApiClient;
 import it.datafinance.scrape_engine.infrastructure.http.RestApiException;
 import it.datafinance.scrape_engine.infrastructure.pdf.PdfTrimmer;
@@ -26,7 +28,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 @ExtendWith(MockitoExtension.class)
 class OpenAiKidDataExtractorTest {
 
+  private static final ExtractionPrompt PROMPT = OpenAiTestSupport.prompt();
   private static final byte[] PDF = "full pdf".getBytes();
   private static final byte[] TRIMMED = "trimmed".getBytes();
   private static final URI RESPONSES = URI.create("https://api.openai.com/v1/responses");
@@ -58,52 +60,7 @@ class OpenAiKidDataExtractorTest {
         properties,
         new OpenAiRequestMapper(properties, jsonMapper),
         new OpenAiResponseMapper(jsonMapper),
-        rateLimiter,
-        new KidValidityDateReader((pdf, maxPages) -> pdfText));
-  }
-
-  // Text the stub PDF reader returns for the trimmed PDF
-  private String pdfText = "";
-
-  @Test
-  void should_useValidityDateFromPdf_when_modelReturnsADifferentDate() {
-    pdfText = "Prodotto: Eurizon Investo Smart 10\nData validità KID: 27/02/2026\n";
-    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
-    given(restApiClient.post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class)))
-        .willReturn(successResponse());
-
-    KidExtractionResult result = extractor(OpenAiTestSupport.properties()).extract("kid.pdf", PDF);
-
-    assertSoftly(softly ->
-        softly
-            .assertThat(result)
-            .isInstanceOfSatisfying(
-                KidExtractionResult.Extracted.class,
-                e -> {
-                  softly.assertThat(e.data().validityDate()).isEqualTo(LocalDate.of(2026, 2, 27));
-                  softly.assertThat(e.data().fundName()).isEqualTo("Eurizon Investo Smart 10");
-                  softly.assertThat(e.responseId()).isEqualTo("resp_abc");
-                }));
-  }
-
-  @Test
-  void should_keepModelValidityDate_when_pdfTextHasNoDate() {
-    pdfText = "Prodotto: Eurizon Investo Smart 10\n";
-    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
-    given(restApiClient.post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class)))
-        .willReturn(successResponse());
-
-    KidExtractionResult result = extractor(OpenAiTestSupport.properties()).extract("kid.pdf", PDF);
-
-    assertSoftly(softly ->
-        softly
-            .assertThat(result)
-            .isInstanceOfSatisfying(
-                KidExtractionResult.Extracted.class,
-                e ->
-                    softly
-                        .assertThat(e.data().validityDate())
-                        .isEqualTo(LocalDate.of(2026, 2, 14))));
+        rateLimiter);
   }
 
   private static RateLimiter rateLimiter(int callsPerHour) {
@@ -118,15 +75,15 @@ class OpenAiKidDataExtractorTest {
 
   @Test
   void should_throwWithoutCallingOpenAi_when_rateLimitIsExhausted() {
-    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
+    given(pdfTrimmer.keepFirstPages(PDF, PROMPT.maxPages())).willReturn(TRIMMED);
     given(restApiClient.post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class)))
         .willReturn(successResponse());
     OpenAiKidDataExtractor extractor = extractor(OpenAiTestSupport.properties(), rateLimiter(1));
-    extractor.extract("first.pdf", PDF);
+    extractor.extract(PROMPT, "first.pdf", PDF);
 
     assertSoftly(softly ->
         softly
-            .assertThatThrownBy(() -> extractor.extract("second.pdf", PDF))
+            .assertThatThrownBy(() -> extractor.extract(PROMPT, "second.pdf", PDF))
             .isInstanceOf(KidExtractionException.class)
             .hasMessageContaining("rate limit")
             .hasCauseInstanceOf(RequestNotPermitted.class));
@@ -141,11 +98,12 @@ class OpenAiKidDataExtractorTest {
 
   @Test
   void should_postTrimmedPdfWithBearerKey_when_callSucceeds() {
-    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
+    given(pdfTrimmer.keepFirstPages(PDF, PROMPT.maxPages())).willReturn(TRIMMED);
     given(restApiClient.post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class)))
         .willReturn(successResponse());
 
-    KidExtractionResult result = extractor(OpenAiTestSupport.properties()).extract("kid.pdf", PDF);
+    KidExtractionResult result =
+        extractor(OpenAiTestSupport.properties()).extract(PROMPT, "kid.pdf", PDF);
 
     ArgumentCaptor<Map<String, String>> headers = ArgumentCaptor.captor();
     ArgumentCaptor<Object> body = ArgumentCaptor.forClass(Object.class);
@@ -167,26 +125,26 @@ class OpenAiKidDataExtractorTest {
   }
 
   @Test
-  void should_notDoubleSlash_when_baseUrlHasTrailingSlash() {
-    OpenAiProperties properties =
-        OpenAiTestSupport.properties("sk-test", "https://api.openai.com/v1/", "none", null);
-    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
+  void should_trimToPromptMaxPages_when_extracting() {
+    ExtractionPrompt prompt =
+        new ExtractionPrompt(Issuer.UNICREDIT, 1, "gpt-test", null, null, null, "s", "u", 2);
+    given(pdfTrimmer.keepFirstPages(PDF, 2)).willReturn(TRIMMED);
     given(restApiClient.post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class)))
         .willReturn(successResponse());
 
-    extractor(properties).extract("kid.pdf", PDF);
+    extractor(OpenAiTestSupport.properties()).extract(prompt, "kid.pdf", PDF);
 
-    then(restApiClient).should().post(eq(RESPONSES), any(), any(), eq(OpenAiResponseDto.class));
+    then(pdfTrimmer).should().keepFirstPages(PDF, 2);
   }
 
   @Test
   void should_throwWithoutCallingAnything_when_apiKeyIsBlank() {
     OpenAiKidDataExtractor extractor =
-        extractor(OpenAiTestSupport.properties("", "https://api.openai.com/v1", "none", null));
+        extractor(OpenAiTestSupport.properties("", "https://api.openai.com/v1"));
 
     assertSoftly(softly ->
         softly
-            .assertThatThrownBy(() -> extractor.extract("kid.pdf", PDF))
+            .assertThatThrownBy(() -> extractor.extract(PROMPT, "kid.pdf", PDF))
             .isInstanceOf(KidExtractionException.class)
             .hasMessageContaining("OPENAI_API_KEY"));
     then(restApiClient).shouldHaveNoInteractions();
@@ -195,7 +153,7 @@ class OpenAiKidDataExtractorTest {
 
   @Test
   void should_throwOpenAiMessage_when_serverAnswersUnauthorized() {
-    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
+    given(pdfTrimmer.keepFirstPages(PDF, PROMPT.maxPages())).willReturn(TRIMMED);
     given(restApiClient.post(any(), any(), any(), eq(OpenAiResponseDto.class)))
         .willThrow(
             new RestApiException(
@@ -206,7 +164,7 @@ class OpenAiKidDataExtractorTest {
     assertSoftly(softly ->
         softly
             .assertThatThrownBy(
-                () -> extractor(OpenAiTestSupport.properties()).extract("kid.pdf", PDF))
+                () -> extractor(OpenAiTestSupport.properties()).extract(PROMPT, "kid.pdf", PDF))
             .isInstanceOf(KidExtractionException.class)
             .hasMessage("OpenAI call failed: HTTP 401 invalid_api_key: Incorrect API key provided")
             .hasCauseInstanceOf(RestApiException.class));
@@ -214,14 +172,14 @@ class OpenAiKidDataExtractorTest {
 
   @Test
   void should_throw_when_networkFails() {
-    given(pdfTrimmer.keepFirstPages(PDF, 4)).willReturn(TRIMMED);
+    given(pdfTrimmer.keepFirstPages(PDF, PROMPT.maxPages())).willReturn(TRIMMED);
     given(restApiClient.post(any(), any(), any(), eq(OpenAiResponseDto.class)))
         .willThrow(new RestApiException("POST failed: timeout", new IOException("timeout")));
 
     assertSoftly(softly ->
         softly
             .assertThatThrownBy(
-                () -> extractor(OpenAiTestSupport.properties()).extract("kid.pdf", PDF))
+                () -> extractor(OpenAiTestSupport.properties()).extract(PROMPT, "kid.pdf", PDF))
             .isInstanceOf(KidExtractionException.class)
             .hasMessage("OpenAI call failed: POST failed: timeout"));
   }
@@ -234,7 +192,7 @@ class OpenAiKidDataExtractorTest {
     assertSoftly(softly ->
         softly
             .assertThatThrownBy(
-                () -> extractor(OpenAiTestSupport.properties()).extract("kid.pdf", PDF))
+                () -> extractor(OpenAiTestSupport.properties()).extract(PROMPT, "kid.pdf", PDF))
             .isInstanceOf(KidExtractionException.class)
             .hasMessage("Cannot read the KID PDF kid.pdf"));
     then(restApiClient).shouldHaveNoInteractions();

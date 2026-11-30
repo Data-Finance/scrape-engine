@@ -14,7 +14,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = "scraper.test-api.enabled=false")
+@SpringBootTest(
+    properties = {"scraper.test-api.enabled=false", "kid-extraction.prompts.seed-on-startup=false"})
 @AutoConfigureMockMvc
 @Execution(ExecutionMode.SAME_THREAD)
 class ScrapeTestControllerDisabledIntegrationTest {

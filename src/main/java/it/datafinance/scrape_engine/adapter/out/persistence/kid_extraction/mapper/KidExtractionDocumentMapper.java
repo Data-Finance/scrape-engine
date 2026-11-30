@@ -3,6 +3,7 @@ package it.datafinance.scrape_engine.adapter.out.persistence.kid_extraction.mapp
 import it.datafinance.scrape_engine.adapter.out.persistence.kid_extraction.document.KidDataDocument;
 import it.datafinance.scrape_engine.adapter.out.persistence.kid_extraction.document.KidExtractionDocument;
 import it.datafinance.scrape_engine.adapter.out.persistence.kid_extraction.document.TokenUsageDocument;
+import it.datafinance.scrape_engine.domain.model.Issuer;
 import it.datafinance.scrape_engine.domain.model.KidData;
 import it.datafinance.scrape_engine.domain.model.KidExtraction;
 import it.datafinance.scrape_engine.domain.model.KidExtractionStatus;
@@ -17,6 +18,7 @@ public class KidExtractionDocumentMapper {
   public KidExtractionDocument toDocument(KidExtraction extraction) {
     return new KidExtractionDocument(
         extraction.id(),
+        extraction.issuer().name(),
         extraction.fileName(),
         extraction.productName(),
         extraction.scrapedIsin(),
@@ -24,6 +26,7 @@ public class KidExtractionDocumentMapper {
         toDocument(extraction.data()),
         extraction.refusal(),
         extraction.errorMessage(),
+        extraction.promptVersion(),
         extraction.model(),
         extraction.responseId(),
         toDocument(extraction.usage()),
@@ -33,6 +36,8 @@ public class KidExtractionDocumentMapper {
   public KidExtraction toDomain(KidExtractionDocument document) {
     return new KidExtraction(
         document.id(),
+        // Records stored before multi-issuer support are all Eurizon
+        document.issuer() == null ? Issuer.EURIZON : Issuer.valueOf(document.issuer()),
         document.fileName(),
         document.productName(),
         document.scrapedIsin(),
@@ -40,6 +45,7 @@ public class KidExtractionDocumentMapper {
         toDomain(document.data()),
         document.refusal(),
         document.errorMessage(),
+        document.promptVersion(),
         document.model(),
         document.responseId(),
         toDomain(document.usage()),

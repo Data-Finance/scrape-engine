@@ -5,10 +5,14 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
-/** Mongo representation of a KID extraction. The status is stored as its name. */
+/**
+ * Mongo representation of a KID extraction. The issuer and the status are stored as their names.
+ * Records written before multi-issuer support have no issuer.
+ */
 @Document("kid_extractions")
 public record KidExtractionDocument(
     @Id @Nullable String id,
+    @Nullable String issuer,
     String fileName,
     String productName,
     String scrapedIsin,
@@ -16,6 +20,7 @@ public record KidExtractionDocument(
     @Nullable KidDataDocument data,
     @Nullable String refusal,
     @Nullable String errorMessage,
+    @Nullable Integer promptVersion,
     @Nullable String model,
     @Nullable String responseId,
     @Nullable TokenUsageDocument usage,

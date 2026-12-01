@@ -14,7 +14,6 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param downloadsUrlTemplate the downloads of a product, with a {@code {productId}} placeholder
  * @param referer sent with every request, the site refuses requests without it
  * @param downloadDelay minimum interval between two requests
- * @param maxKids maximum number of KIDs per run, 0 for all of them
  */
 @ConfigurationProperties(prefix = "scraper.unicredit")
 public record UniCreditScraperProperties(
@@ -23,7 +22,6 @@ public record UniCreditScraperProperties(
     String downloadsUrlTemplate,
     String referer,
     @DefaultValue("2s") Duration downloadDelay,
-    @DefaultValue("0") int maxKids,
     String userAgent) {
 
   private static final String ISIN_PLACEHOLDER = "{isin}";
@@ -38,9 +36,6 @@ public record UniCreditScraperProperties(
     if (!downloadsUrlTemplate.contains(PRODUCT_ID_PLACEHOLDER)) {
       throw new IllegalArgumentException(
           "scraper.unicredit.downloads-url-template must contain " + PRODUCT_ID_PLACEHOLDER);
-    }
-    if (maxKids < 0) {
-      throw new IllegalArgumentException("scraper.unicredit.max-kids must not be negative");
     }
     if (downloadDelay.isNegative()) {
       throw new IllegalArgumentException("scraper.unicredit.download-delay must not be negative");

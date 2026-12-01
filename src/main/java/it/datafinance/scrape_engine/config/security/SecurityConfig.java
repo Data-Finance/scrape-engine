@@ -6,6 +6,7 @@ import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -35,9 +36,9 @@ class SecurityConfig {
         .authorizeHttpRequests(auth ->
             auth.requestMatchers("/auth/token", "/error")
                 .permitAll()
-                // Endpoint di prova, registrato solo con scraper.test-api.enabled=true
-                .requestMatchers("/scrape-test/**")
-                .permitAll()
+                // Sync e scrape dei prodotti: solo ADMIN. I GET richiedono solo l'autenticazione
+                .requestMatchers(HttpMethod.POST, "/products/**")
+                .hasAuthority("SCOPE_ROLE_ADMIN")
                 .anyRequest()
                 .authenticated())
         .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))

@@ -29,7 +29,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest
+@SpringBootTest(properties = "products.change-stream.enabled=false")
 @AutoConfigureMockMvc
 @Execution(ExecutionMode.SAME_THREAD)
 class AuthControllerIntegrationTest {

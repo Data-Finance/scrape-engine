@@ -29,7 +29,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = "kid-extraction.prompts.seed-on-startup=false")
+@SpringBootTest
 @AutoConfigureMockMvc
 @Execution(ExecutionMode.SAME_THREAD)
 class AuthControllerIntegrationTest {

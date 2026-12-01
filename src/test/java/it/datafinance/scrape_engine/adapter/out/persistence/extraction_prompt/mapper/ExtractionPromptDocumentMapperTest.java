@@ -64,30 +64,4 @@ class ExtractionPromptDocumentMapperTest {
             .assertThatThrownBy(() -> mapper.toDomain(document("ACME", 0.0)))
             .isInstanceOf(IllegalArgumentException.class));
   }
-
-  @Test
-  void should_buildActiveSeedDocument_when_mappingToDocument() {
-    ExtractionPrompt prompt =
-        new ExtractionPrompt(
-            Issuer.EURIZON, 1, "gpt-6-luna", "none", BigDecimal.ZERO, 512, "system", "user", 3);
-
-    ExtractionPromptDocument document = mapper.toSeedDocument(prompt, CREATED);
-
-    assertSoftly(softly -> {
-      softly.assertThat(document.id()).isNull();
-      softly.assertThat(document.issuer()).isEqualTo("EURIZON");
-      softly.assertThat(document.version()).isEqualTo(1);
-      softly.assertThat(document.active()).isTrue();
-      softly.assertThat(document.model()).isEqualTo("gpt-6-luna");
-      softly.assertThat(document.reasoningEffort()).isEqualTo("none");
-      softly.assertThat(document.temperature()).isEqualTo(0.0);
-      softly.assertThat(document.maxOutputTokens()).isEqualTo(512);
-      softly.assertThat(document.systemPrompt()).isEqualTo("system");
-      softly.assertThat(document.userPrompt()).isEqualTo("user");
-      softly.assertThat(document.maxPages()).isEqualTo(3);
-      softly.assertThat(document.notes()).isEqualTo("Seeded from the bundled default prompt");
-      softly.assertThat(document.createdAt()).isEqualTo(CREATED);
-      softly.assertThat(document.updatedAt()).isNull();
-    });
-  }
 }

@@ -1,8 +1,8 @@
 package it.datafinance.scrape_engine.adapter.out.persistence.extraction_prompt;
 
 import static it.datafinance.scrape_engine.adapter.out.persistence.extraction_prompt.ExtractionPromptTestSupport.document;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.times;
@@ -11,6 +11,7 @@ import it.datafinance.scrape_engine.adapter.out.persistence.extraction_prompt.co
 import it.datafinance.scrape_engine.adapter.out.persistence.extraction_prompt.document.ExtractionPromptDocument;
 import it.datafinance.scrape_engine.adapter.out.persistence.extraction_prompt.mapper.ExtractionPromptDocumentMapper;
 import it.datafinance.scrape_engine.adapter.out.persistence.extraction_prompt.repository.SpringDataExtractionPromptRepository;
+import it.datafinance.scrape_engine.application.exception.ExtractionPromptUnavailableException;
 import it.datafinance.scrape_engine.domain.model.ExtractionPrompt;
 import it.datafinance.scrape_engine.domain.model.Issuer;
 import it.datafinance.scrape_engine.support.MutableClock;
@@ -31,7 +32,6 @@ class MongoExtractionPromptProviderTest {
 
   private static final Duration TTL = Duration.ofMinutes(10);
 
-  private final DefaultExtractionPrompts defaults = new DefaultExtractionPrompts();
   private final MutableClock clock = new MutableClock(Instant.parse("2026-11-30T10:00:00Z"));
 
   @Mock private SpringDataExtractionPromptRepository repository;
@@ -47,8 +47,7 @@ class MongoExtractionPromptProviderTest {
     return new MongoExtractionPromptProvider(
         repository,
         new ExtractionPromptDocumentMapper(),
-        defaults,
-        new ExtractionPromptProperties(ttl, true),
+        new ExtractionPromptProperties(ttl),
         clock);
   }
 
@@ -130,33 +129,38 @@ class MongoExtractionPromptProviderTest {
   }
 
   @Test
-  void should_returnBundledDefault_when_noActivePrompt() {
+  void should_throwUnavailable_when_noActivePrompt() {
     given(repository.findFirstByIssuerAndActiveTrueOrderByVersionDesc("UNICREDIT"))
         .willReturn(Optional.empty());
 
-    ExtractionPrompt prompt = provider.activePrompt(Issuer.UNICREDIT);
-
-    assertSoftly(
-        softly -> softly.assertThat(prompt).isEqualTo(defaults.forIssuer(Issuer.UNICREDIT)));
+    assertSoftly(softly ->
+        softly
+            .assertThatThrownBy(() -> provider.activePrompt(Issuer.UNICREDIT))
+            .isInstanceOf(ExtractionPromptUnavailableException.class)
+            .hasMessageContaining("No active extraction prompt for UNICREDIT"));
   }
 
   @Test
-  void should_returnAndCacheBundledDefault_when_mongoIsUnreadable() {
+  void should_throwUnavailableAndRetryNextTime_when_mongoIsUnreadable() {
     given(repository.findFirstByIssuerAndActiveTrueOrderByVersionDesc("EURIZON"))
-        .willThrow(new UncategorizedMongoDbException("down", new RuntimeException("down")));
+        .willThrow(new UncategorizedMongoDbException("down", new RuntimeException("down")))
+        .willReturn(Optional.of(document(Issuer.EURIZON, 2)));
 
-    ExtractionPrompt first = provider.activePrompt(Issuer.EURIZON);
+    Throwable first = catchThrowable(() -> provider.activePrompt(Issuer.EURIZON));
     ExtractionPrompt second = provider.activePrompt(Issuer.EURIZON);
 
     assertSoftly(softly -> {
-      softly.assertThat(first).isEqualTo(defaults.forIssuer(Issuer.EURIZON));
-      softly.assertThat(second).isEqualTo(first);
+      softly
+          .assertThat(first)
+          .isInstanceOf(ExtractionPromptUnavailableException.class)
+          .hasMessageContaining("Cannot read extraction_prompts for EURIZON")
+          .hasCauseInstanceOf(UncategorizedMongoDbException.class);
+      softly.assertThat(second.version()).isEqualTo(2);
     });
-    then(repository).should(times(1)).findFirstByIssuerAndActiveTrueOrderByVersionDesc("EURIZON");
   }
 
   @Test
-  void should_returnBundledDefault_when_storedDocumentIsInvalid() {
+  void should_throwUnavailable_when_storedDocumentIsInvalid() {
     ExtractionPromptDocument valid = document(Issuer.EURIZON, 2);
     ExtractionPromptDocument invalid =
         new ExtractionPromptDocument(
@@ -176,29 +180,24 @@ class MongoExtractionPromptProviderTest {
             null);
     givenActive(Issuer.EURIZON, invalid);
 
-    ExtractionPrompt prompt = provider.activePrompt(Issuer.EURIZON);
-
-    assertSoftly(softly -> softly.assertThat(prompt).isEqualTo(defaults.forIssuer(Issuer.EURIZON)));
+    assertSoftly(softly ->
+        softly
+            .assertThatThrownBy(() -> provider.activePrompt(Issuer.EURIZON))
+            .isInstanceOf(ExtractionPromptUnavailableException.class)
+            .hasMessageContaining("is invalid")
+            .hasCauseInstanceOf(IllegalArgumentException.class));
   }
 
   @Test
-  void should_returnBundledDefault_when_storedDocumentCannotBeMapped() {
+  void should_throwUnavailable_when_storedDocumentCannotBeMapped() {
     given(repository.findFirstByIssuerAndActiveTrueOrderByVersionDesc("EURIZON"))
         .willThrow(new MappingException("missing fields"));
 
-    ExtractionPrompt prompt = provider.activePrompt(Issuer.EURIZON);
-
-    assertSoftly(softly -> softly.assertThat(prompt).isEqualTo(defaults.forIssuer(Issuer.EURIZON)));
-  }
-
-  @Test
-  void should_neverWrite_when_loadingPrompt() {
-    given(repository.findFirstByIssuerAndActiveTrueOrderByVersionDesc("EURIZON"))
-        .willReturn(Optional.empty());
-
-    provider.activePrompt(Issuer.EURIZON);
-
-    then(repository).should(times(0)).insert(any(ExtractionPromptDocument.class));
-    then(repository).should(times(0)).save(any(ExtractionPromptDocument.class));
+    assertSoftly(softly ->
+        softly
+            .assertThatThrownBy(() -> provider.activePrompt(Issuer.EURIZON))
+            .isInstanceOf(ExtractionPromptUnavailableException.class)
+            .hasMessageContaining("is invalid")
+            .hasCauseInstanceOf(MappingException.class));
   }
 }

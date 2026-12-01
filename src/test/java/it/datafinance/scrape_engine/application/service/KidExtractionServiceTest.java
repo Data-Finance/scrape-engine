@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
+import it.datafinance.scrape_engine.application.exception.ExtractionPromptUnavailableException;
 import it.datafinance.scrape_engine.application.exception.KidExtractionException;
 import it.datafinance.scrape_engine.application.port.out.ExtractionPromptProvider;
 import it.datafinance.scrape_engine.application.port.out.KidDataExtractor;
@@ -188,6 +189,26 @@ class KidExtractionServiceTest {
       softly.assertThat(result.issuer()).isEqualTo(Issuer.UNICREDIT);
       softly.assertThat(result.promptVersion()).isNull();
       softly.assertThat(result.errorMessage()).contains("no prompt");
+    });
+    then(extractor).shouldHaveNoInteractions();
+  }
+
+  @Test
+  void should_storeFailedWithoutCallingModel_when_issuerHasNoPrompt() {
+    given(promptProvider.activePrompt(Issuer.UNICREDIT))
+        .willThrow(
+            new ExtractionPromptUnavailableException(
+                "No active extraction prompt for UNICREDIT in extraction_prompts"));
+
+    KidExtraction result = extract();
+
+    assertSoftly(softly -> {
+      softly.assertThat(result.status()).isEqualTo(KidExtractionStatus.FAILED);
+      softly.assertThat(result.promptVersion()).isNull();
+      softly
+          .assertThat(result.errorMessage())
+          .contains("No active extraction prompt for UNICREDIT");
+      softly.assertThat(result.model()).isNull();
     });
     then(extractor).shouldHaveNoInteractions();
   }

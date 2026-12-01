@@ -19,24 +19,15 @@ class ExtractionPromptPropertiesTest {
   void should_useDefaults_when_nothingIsConfigured() {
     ExtractionPromptProperties properties = bind(Map.of());
 
-    assertSoftly(softly -> {
-      softly.assertThat(properties.cacheTtl()).isEqualTo(Duration.ofMinutes(10));
-      softly.assertThat(properties.seedOnStartup()).isTrue();
-    });
+    assertSoftly(
+        softly -> softly.assertThat(properties.cacheTtl()).isEqualTo(Duration.ofMinutes(10)));
   }
 
   @Test
   void should_bindValues_when_configured() {
-    ExtractionPromptProperties properties =
-        bind(
-            Map.of(
-                "kid-extraction.prompts.cache-ttl", "0",
-                "kid-extraction.prompts.seed-on-startup", "false"));
+    ExtractionPromptProperties properties = bind(Map.of("kid-extraction.prompts.cache-ttl", "0"));
 
-    assertSoftly(softly -> {
-      softly.assertThat(properties.cacheTtl()).isZero();
-      softly.assertThat(properties.seedOnStartup()).isFalse();
-    });
+    assertSoftly(softly -> softly.assertThat(properties.cacheTtl()).isZero());
   }
 
   @Test

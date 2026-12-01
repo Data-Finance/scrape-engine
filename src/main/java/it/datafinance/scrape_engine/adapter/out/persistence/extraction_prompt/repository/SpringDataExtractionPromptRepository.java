@@ -9,6 +9,4 @@ public interface SpringDataExtractionPromptRepository
 
   Optional<ExtractionPromptDocument> findFirstByIssuerAndActiveTrueOrderByVersionDesc(
       String issuer);
-
-  boolean existsByIssuer(String issuer);
 }

@@ -1,7 +1,9 @@
 package it.datafinance.scrape_engine.adapter.out.scraper.unicredit;
 
 import it.datafinance.scrape_engine.adapter.out.scraper.common.JsoupScraperHttpClient;
-import it.datafinance.scrape_engine.application.port.out.KidSource;
+import it.datafinance.scrape_engine.adapter.out.scraper.common.ScraperHttpClient;
+import it.datafinance.scrape_engine.application.port.out.KidDownloader;
+import it.datafinance.scrape_engine.application.port.out.ProductListProvider;
 import java.util.Map;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -12,14 +14,31 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableConfigurationProperties(UniCreditScraperProperties.class)
 class UniCreditScraperConfig {
 
-  @Bean
-  KidSource unicreditKidSource(UniCreditScraperProperties properties, JsonMapper jsonMapper) {
+  /** One client for the list and the downloads, so they share cookies and request pacing. */
+  private final ScraperHttpClient client;
+
+  UniCreditScraperConfig(UniCreditScraperProperties properties) {
     Map<String, String> headers =
         Map.of(
             "Accept", "*/*", "Referer", properties.referer(), "X-Requested-With", "XMLHttpRequest");
-    return new UniCreditKidSource(
-        new JsoupScraperHttpClient(properties.userAgent(), properties.downloadDelay(), headers),
-        new UniCreditResponseReader(jsonMapper),
-        properties);
+    this.client =
+        new JsoupScraperHttpClient(properties.userAgent(), properties.downloadDelay(), headers);
+  }
+
+  @Bean
+  UniCreditResponseReader unicreditResponseReader(JsonMapper jsonMapper) {
+    return new UniCreditResponseReader(jsonMapper);
+  }
+
+  @Bean
+  ProductListProvider unicreditProductListProvider(
+      UniCreditScraperProperties properties, UniCreditResponseReader reader) {
+    return new UniCreditProductListProvider(client, reader, properties);
+  }
+
+  @Bean
+  KidDownloader unicreditKidDownloader(
+      UniCreditScraperProperties properties, UniCreditResponseReader reader) {
+    return new UniCreditKidDownloader(client, reader, properties);
   }
 }

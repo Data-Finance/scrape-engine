@@ -13,20 +13,19 @@ class UniCreditScraperPropertiesTest {
       "https://example.com/downloads.json?productId={productId}";
 
   private static UniCreditScraperProperties properties(
-      String kidTemplate, String downloadsTemplate, int maxKids) {
+      String kidTemplate, String downloadsTemplate) {
     return new UniCreditScraperProperties(
         URI.create("https://example.com/list"),
         kidTemplate,
         downloadsTemplate,
         "https://example.com/",
         Duration.ofSeconds(2),
-        maxKids,
         "agent");
   }
 
   @Test
   void should_buildKidAndDownloadsUrls_when_templatesHavePlaceholders() {
-    UniCreditScraperProperties properties = properties(KID_TEMPLATE, DOWNLOADS_TEMPLATE, 0);
+    UniCreditScraperProperties properties = properties(KID_TEMPLATE, DOWNLOADS_TEMPLATE);
 
     assertSoftly(softly -> {
       softly
@@ -43,18 +42,13 @@ class UniCreditScraperPropertiesTest {
     assertSoftly(softly -> {
       softly
           .assertThatThrownBy(
-              () -> properties("https://docs.example.com/KID.pdf", DOWNLOADS_TEMPLATE, 0))
+              () -> properties("https://docs.example.com/KID.pdf", DOWNLOADS_TEMPLATE))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("{isin}");
       softly
-          .assertThatThrownBy(
-              () -> properties(KID_TEMPLATE, "https://example.com/downloads.json", 0))
+          .assertThatThrownBy(() -> properties(KID_TEMPLATE, "https://example.com/downloads.json"))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("{productId}");
-      softly
-          .assertThatThrownBy(() -> properties(KID_TEMPLATE, DOWNLOADS_TEMPLATE, -1))
-          .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("max-kids");
     });
   }
 
@@ -69,7 +63,6 @@ class UniCreditScraperPropertiesTest {
                   DOWNLOADS_TEMPLATE,
                   "https://example.com/",
                   Duration.ofSeconds(2),
-                  0,
                   "agent"))
           .isInstanceOf(NullPointerException.class)
           .hasMessageContaining("scraper.unicredit.list-url");
@@ -81,7 +74,6 @@ class UniCreditScraperPropertiesTest {
                   DOWNLOADS_TEMPLATE,
                   "https://example.com/",
                   Duration.ofSeconds(-1),
-                  0,
                   "agent"))
           .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("download-delay");

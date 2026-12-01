@@ -83,6 +83,8 @@ class ArchitectureTest {
           .adapter("security", "..adapter.out.security..")
           .adapter("openai", "..adapter.out.openai..")
           .adapter("scraper", "..adapter.out.scraper..")
+          .adapter("change-stream", "..adapter.in.change_stream..")
+          .adapter("scrape-queue", "..adapter.out.scrape_queue..")
           .ignoreDependency(resideInAPackage("..config.."), alwaysTrue())
           .withOptionalLayers(true);
 
